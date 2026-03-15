@@ -1,0 +1,30 @@
+# MQTT over TLS
+listener 8883
+protocol mqtt
+
+certfile certificates/server.crt
+keyfile certificates/server.key
+cafile certificates/ca.crt
+require_certificate false
+
+# WebSocket listener over TLS for web clients
+listener 8083
+protocol websockets
+
+certfile certificates/server.crt
+keyfile certificates/server.key
+cafile certificates/ca.crt
+require_certificate false
+
+# Authentication
+allow_anonymous false
+password_file passwd
+
+# Optional logging
+# log_dest file mosquitto.log
+# log_type error
+# connection_messages true
+
+# Optional TLS version
+# tls_version tlsv1.2
+# tls_version tlsv1.3

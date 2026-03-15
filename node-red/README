@@ -1,0 +1,35 @@
+# Node-RED Flow
+
+This folder contains the Node-RED flow used in the IoT traffic control system.
+
+## Purpose
+
+Node-RED is responsible for:
+
+- simulating traffic events for vehicles, pedestrians, and trams
+- receiving MQTT traffic messages
+- storing and processing incoming traffic data
+- calculating the optimal traffic phase
+- managing traffic light state transitions
+- publishing phase updates to other system components
+
+## Included File
+
+- `flows.json` — exported Node-RED flow
+
+## Flow Overview
+
+The flow includes:
+
+- simulated traffic data generation
+- incoming MQTT topic subscriptions
+- traffic data storage and aggregation
+- best-phase calculation logic
+- traffic state management
+- periodic publication of the current and optimal phase
+
+## Notes
+
+The flow communicates with the MQTT broker using secure MQTT (MQTTS).
+
+Sensitive local configuration values such as credentials, certificates, and private keys are not included in this repository.

@@ -1,0 +1,333 @@
+[
+  {
+    "id": "1a3eb673aec093cc",
+    "type": "tab",
+    "label": "Traffic Control",
+    "disabled": false,
+    "info": "",
+    "env": []
+  },
+  {
+    "id": "659f286524bfd346",
+    "type": "mqtt out",
+    "z": "1a3eb673aec093cc",
+    "name": "MQTTS-OUT",
+    "topic": "",
+    "qos": "",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "ef21ccd90f8023a0",
+    "x": 1090,
+    "y": 300,
+    "wires": []
+  },
+  {
+    "id": "87c246b76ef12d38",
+    "type": "function",
+    "z": "1a3eb673aec093cc",
+    "name": "Simulated Sensor Data",
+    "func": "// No external input messages are currently required, but additional control logic could be added here later.\nreturn null;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "const lanesPerDirection = {\n    North: {\n        straight: 1 / 6000,\n        left: 1 / 20000,\n        right: 1 / 18000,\n        tram: 1 / 102000,\n        pedestrian: 1 / 10000\n    },\n    South: {\n        straight: 1 / 6500,\n        left: 1 / 22000,\n        right: 1 / 19000,\n        tram: 1 / 100000,\n        pedestrian: 1 / 11000\n    },\n    East: {\n        straight: 1 / 7000,\n        left: 1 / 25000,\n        right: 1 / 20000,\n        pedestrian: 1 / 12000\n    },\n    West: {\n        straight: 1 / 5500,\n        left: 1 / 24000,\n        right: 1 / 21000,\n        pedestrian: 1 / 13000\n    }\n};\n\nlet timers = {};\n\nfunction scheduleLane(direction, lane, lambda) {\n    // Exponential delay in milliseconds\n    const delay = -Math.log(1 - Math.random()) / lambda;\n\n    const timeout = setTimeout(() => {\n        // Prepare message based on lane type\n        let payloadType;\n        if (lane === 'pedestrian') {\n            payloadType = \"pedestrian\";\n        } else if (lane === 'tram') {\n            payloadType = \"tram\";\n        } else {\n            payloadType = \"car\";\n        }\n\n        node.send({\n            topic: `traffic/${payloadType}/${direction}/${lane}`,\n            payload: payloadType\n        });\n\n        // Restart the cycle\n        scheduleLane(direction, lane, lambda);\n    }, delay);\n\n    // Store timer using a unique key\n    timers[`${direction}_${lane}`] = timeout;\n\n    // Update context\n    context.set(\"traffic_timers\", timers);\n}\n\n// Start simulation for every lane in each direction\nfor (const [direction, lanes] of Object.entries(lanesPerDirection)) {\n    for (const [lane, lambda] of Object.entries(lanes)) {\n        scheduleLane(direction, lane, lambda);\n    }\n}\n",
+    "finalize": "// leállítja az összes időzítőt\nfunction stopAllTimers() {\n    const timers = context.get(\"traffic_timers\") || {};\n    Object.values(timers).forEach(timeout => clearTimeout(timeout));\n    context.set(\"traffic_timers\", {});\n}\n",
+    "libs": [],
+    "x": 860,
+    "y": 200,
+    "wires": [
+      [
+        "659f286524bfd346"
+      ]
+    ]
+  },
+  {
+    "id": "fc8d0d11219596bd",
+    "type": "mqtt in",
+    "z": "1a3eb673aec093cc",
+    "name": "MQTTS-IN",
+    "topic": "",
+    "qos": "2",
+    "datatype": "auto-detect",
+    "broker": "ef21ccd90f8023a0",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 1,
+    "x": 480,
+    "y": 240,
+    "wires": [
+      [
+        "013bb027ec7312d7"
+      ]
+    ]
+  },
+  {
+    "id": "85b64b48e70d2823",
+    "type": "inject",
+    "z": "1a3eb673aec093cc",
+    "name": "1 sec",
+    "props": [],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.1",
+    "topic": "",
+    "x": 270,
+    "y": 420,
+    "wires": [
+      [
+        "70f153171450c45e"
+      ]
+    ]
+  },
+  {
+    "id": "013bb027ec7312d7",
+    "type": "function",
+    "z": "1a3eb673aec093cc",
+    "name": "Store Incoming Data",
+    "func": "\n// Process topic\nlet topicParts = msg.topic.split('/');\nlet direction = topicParts[topicParts.length - 2]; // e.g. North\nlet lane = topicParts[topicParts.length - 1];      // e.g. straight, tram, pedestrian\n\nlet currentPhase = flow.get(\"currentPhase\");\nlet currentPhaseStart = flow.get(\"currentPhaseStart\");\nlet phases = flow.get(\"phases\") || {};\nlet phase = phases[currentPhase];\nlet now = Date.now();\n\n// Early exit if 12 seconds have not yet passed during green phase\n\n\n// Load or initialize data\nlet trafficData = flow.get(\"trafficData\") || {};\n\n// Handle valid lanes\nconst validLanes = [\"straight\", \"left\", \"right\"];\nif (direction === \"North\" || direction === \"South\") {\n    validLanes.push(\"tram\");\n}\n\n// Handle pedestrians separately\nif (lane === \"pedestrian\") {\n    if (!trafficData.pedestrian) {\n        trafficData.pedestrian = {};\n    }\n    if (!trafficData.pedestrian[direction]) {\n        trafficData.pedestrian[direction] = {\n            startTime: null,\n            pedestrianCount: 0\n        };\n    }\n\n    if (!trafficData.pedestrian[direction].startTime) {\n        trafficData.pedestrian[direction].startTime = Date.now();\n    }\n\n    trafficData.pedestrian[direction].pedestrianCount += 1;\n\n    flow.set(\"trafficData\", trafficData);\n    return null;\n}\n\n// If not a pedestrian, validate lane\nif (!validLanes.includes(lane) && lane !== \"tram\") {\n    node.warn(`Unknown or unsupported lane: ${lane} (${direction})`);\n    return null;\n}\n\n// Initialize if needed\nif (!trafficData[direction]) {\n    trafficData[direction] = {};\n}\nif (!trafficData[direction][lane]) {\n    trafficData[direction][lane] = {\n        startTime: null,\n        carCount: 0\n    };\n}\n\n// Set startTime only if not already set\nif (!trafficData[direction][lane].startTime) {\n    trafficData[direction][lane].startTime = Date.now();\n}\n\n// Increase vehicle or tram counter\ntrafficData[direction][lane].carCount += 1;\n\n// Save\nflow.set(\"trafficData\", trafficData);\n\nlet payload = {};\n\n// Only directions (East, North, West, South), no separate pedestrian key\nconst directions = Object.keys(trafficData).filter(d => d !== \"pedestrian\");\n\ndirections.forEach(direction => {\n    payload[direction] = {};\n\n    for (let lane in trafficData[direction] || {}) {\n        // If pedestrian lane, handle separately because it may have a separate pedestrianCount\n        if (lane === \"pedestrian\") {\n            payload[direction][lane] = trafficData[direction][lane].pedestrianCount || 0;\n        } else {\n            // Other lanes: vehicle count (carCount)\n            payload[direction][lane] = trafficData[direction][lane].carCount || 0;\n        }\n    }\n});\n\n// If pedestrian data exists in a separate pedestrian object (e.g. trafficData.pedestrian.North), add it by direction\nif (trafficData.pedestrian) {\n    for (let pedDir in trafficData.pedestrian) {\n        if (!payload[pedDir]) payload[pedDir] = {};\n        payload[pedDir][\"pedestrian\"] = trafficData.pedestrian[pedDir].pedestrianCount || 0;\n    }\n}\n\nmsg.topic = \"count\";\nmsg.payload = { counts: payload };\nreturn msg;\n\n\n\nreturn null;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 690,
+    "y": 240,
+    "wires": [
+      [
+        "659f286524bfd346"
+      ]
+    ]
+  },
+  {
+    "id": "70f153171450c45e",
+    "type": "function",
+    "z": "1a3eb673aec093cc",
+    "name": "Calculate Best Phase",
+    "func": "const phases = flow.get(\"phases\");\nconst lanes = [\"North\", \"South\", \"East\", \"West\"];\nconst directions = [\"straight\", \"left\", \"right\", \"tram\", \"pedestrian\"];\n\nconst tramLanes = [\"North\", \"South\"];\n\n// Set priority weights\nconst TRAM_PRIORITY_WEIGHT = 200;        // very high priority\nconst PEDESTRIAN_BASE_PRIORITY = 50;     // base pedestrian priority\nconst PEDESTRIAN_EXTRA_PRIORITY = 100;   // extra priority when conditions are met\n\nlet priorities = {};\nlet result = {};\nlet bestScore = -1;\nlet bestPhase = null;\nlet phaseScores = {};\n\n// Retrieve aggregated traffic data\nconst trafficData = flow.get(\"trafficData\") || {};\n\n// 1. Calculate priority by direction (lane + turn)\nlanes.forEach(lane => {\n    result[lane] = {};\n    directions.forEach(dir => {\n        // Skip if tram or pedestrian is not valid for the given lane\n        if ((dir === \"tram\" && !tramLanes.includes(lane)) || (dir === \"pedestrian\" && lane === \"East\")) {\n            return;\n        }\n\n        let priority = 0;\n\n        if (dir === \"pedestrian\") {\n            // Handle pedestrian data separately\n            let pedestrianData = trafficData.pedestrian && trafficData.pedestrian[lane];\n            let pedCount = pedestrianData ? pedestrianData.pedestrianCount || 0 : 0;\n            let pedStartTime = pedestrianData ? pedestrianData.startTime : null;\n            let pedElapsed = pedStartTime ? Math.floor((Date.now() - pedStartTime) / 1000) : 0;\n\n            if (pedCount > 0) {\n                priority = PEDESTRIAN_BASE_PRIORITY;\n                if (pedCount >= 3 && pedElapsed >= 30) {\n                    priority += PEDESTRIAN_EXTRA_PRIORITY;\n                }\n            }\n            flow.set(`priority_${lane}_${dir}`, priority);\n            result[lane][dir] = { count: pedCount, elapsedSeconds: pedElapsed, priority };\n            priorities[`${lane}_${dir}`] = priority;\n            return; // Exit here because pedestrian logic has already run\n        }\n\n        // Other cases (car, tram)\n        let startTime = trafficData[lane]?.[dir]?.startTime || null;\n        let count = trafficData[lane]?.[dir]?.carCount || 0;\n        let elapsedSeconds = startTime ? Math.floor((Date.now() - startTime) / 1000) : 0;\n\n        if (dir === \"tram\") {\n            priority = count > 0 ? TRAM_PRIORITY_WEIGHT : 0;\n        } else {\n            let rawPriority = (count ** 1.2) * (elapsedSeconds ** 0.8);\n            priority = Math.min(100, Math.floor(rawPriority));\n        }\n\n        flow.set(`priority_${lane}_${dir}`, priority);\n        result[lane][dir] = { count, elapsedSeconds, priority };\n        priorities[`${lane}_${dir}`] = priority;\n    });\n});\n\n// 2. Phase evaluation (for each phase key)\nfor (let phaseNum in phases) {\n    let phase = phases[phaseNum];\n    let score = 0;\n\n    lanes.forEach(lane => {\n        directions.forEach(dir => {\n            if ((dir === \"tram\" && !tramLanes.includes(lane)) || (dir === \"pedestrian\" && lane === \"East\")) {\n                return;\n            }\n\n            if (dir === \"tram\") {\n                if (phase.tram === \"green\") {\n                    score += priorities[`North_tram`] || 0;\n                    score += priorities[`South_tram`] || 0;\n                }\n            } else if (dir === \"pedestrian\") {\n                if (phase.pedestrian && phase.pedestrian[lane] === \"green\") {\n                    score += priorities[`${lane}_${dir}`] || 0;\n                }\n            } else {\n                let signals = phase[lane]?.[dir];\n                if (signals && signals.includes(\"green\")) {\n                    score += priorities[`${lane}_${dir}`] || 0;\n                }\n            }\n        });\n    });\n\n    phaseScores[phaseNum] = score;\n\n    if (score > bestScore) {\n        bestScore = score;\n        bestPhase = parseInt(phaseNum);\n    }\n}\n\nflow.set(\"bestPhase\", bestPhase);\nlet currentPhase = flow.get(\"currentPhase\");\n\n// --- Additional data for dashboard display ---\nmsg.payload = {\n    lanes: result,\n    phaseScores: phaseScores,\n    bestPhase: bestPhase,\n    currentPhase: currentPhase,\n};\n\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 470,
+    "y": 420,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "4c5d0a2fb0412758",
+    "type": "inject",
+    "z": "1a3eb673aec093cc",
+    "name": "",
+    "props": [
+      {
+        "p": "action",
+        "v": "subscribe",
+        "vt": "str"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.1,
+    "topic": "traffic/#",
+    "x": 280,
+    "y": 240,
+    "wires": [
+      [
+        "fc8d0d11219596bd"
+      ]
+    ]
+  },
+  {
+    "id": "73814376a9637864",
+    "type": "inject",
+    "z": "1a3eb673aec093cc",
+    "name": "",
+    "props": [
+      {
+        "p": "action",
+        "v": "subscribe",
+        "vt": "str"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.1,
+    "topic": "command",
+    "x": 290,
+    "y": 300,
+    "wires": [
+      [
+        "7d05160205e2a3c0"
+      ]
+    ]
+  },
+  {
+    "id": "f2886c29da0c67b8",
+    "type": "function",
+    "z": "1a3eb673aec093cc",
+    "name": "Phase Library",
+    "func": "\nreturn msg;",
+    "outputs": 0,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "const phases = {\n    1: {\n        North: { straight: \"green\", left: \"red\", right: \"green_arrow\" },\n        South: { straight: \"green\", left: \"red\", right: \"green_arrow\" },\n        East: { straight: \"red\", left: \"red\", right: \"red\" },\n        West: { straight: \"red\", left: \"red\", right: \"red\" },\n        tram: \"red\",\n        pedestrian: { North: \"red\", South: \"red\", East: \"green\", West: \"green\" },\n        duration: 9\n    },\n    2: {\n        North: { straight: \"red\", left: \"green_arrow\", right: \"red\" },\n        South: { straight: \"red\", left: \"green_arrow\", right: \"red\" },\n        East: { straight: \"red\", left: \"red\", right: \"red\" },\n        West: { straight: \"red\", left: \"red\", right: \"red\" },\n        tram: \"red\",\n        pedestrian: { North: \"red\", South: \"red\", East: \"green\", West: \"green\" },\n        duration: 8\n    },\n    3: {\n        North: { straight: \"red\", left: \"red\", right: \"red\" },\n        South: { straight: \"red\", left: \"red\", right: \"red\" },\n        East: { straight: \"red\", left: \"red\", right: \"red\" },\n        West: { straight: \"red\", left: \"red\", right: \"red\" },\n        tram: \"red\",\n        pedestrian: { North: \"red\", South: \"red\", East: \"red\", West: \"red\" },\n        duration: 3\n    },\n    4: {\n        North: { straight: \"red\", left: \"red\", right: \"red\" },\n        South: { straight: \"red\", left: \"red\", right: \"red\" },\n        East: { straight: \"green\", left: \"red\", right: \"green_arrow\" },\n        West: { straight: \"green\", left: \"red\", right: \"green_arrow\" },\n        tram: \"red\",\n        pedestrian: { North: \"green\", South: \"green\", East: \"red\", West: \"red\" },\n        duration: 9\n    },\n    5: {\n        North: { straight: \"red\", left: \"red\", right: \"red\" },\n        South: { straight: \"red\", left: \"red\", right: \"red\" },\n        East: { straight: \"red\", left: \"green_arrow\", right: \"red\" },\n        West: { straight: \"red\", left: \"green_arrow\", right: \"red\" },\n        tram: \"red\",\n        pedestrian: { North: \"green\", South: \"green\", East: \"red\", West: \"red\" },\n        duration: 8\n    },\n    6: {\n        North: { straight: \"red\", left: \"red\", right: \"red\" },\n        South: { straight: \"red\", left: \"red\", right: \"red\" },\n        East: { straight: \"red\", left: \"red\", right: \"red\" },\n        West: { straight: \"red\", left: \"red\", right: \"red\" },\n        tram: \"green\",\n        pedestrian: { North: \"red\", South: \"red\", East: \"green\", West: \"green\" },\n        duration: 7\n    },\n    7: {\n        North: { straight: \"red\", left: \"red\", right: \"red\" },\n        South: { straight: \"red\", left: \"red\", right: \"red\" },\n        East: { straight: \"red\", left: \"red\", right: \"red\" },\n        West: { straight: \"red\", left: \"red\", right: \"red\" },\n        tram: \"red\",\n        pedestrian: { North: \"green\", South: \"green\", East: \"green\", West: \"green\" },\n        duration: 6\n    }\n};\n\nflow.set(\"phases\", phases);\n",
+    "finalize": "",
+    "libs": [],
+    "x": 460,
+    "y": 360,
+    "wires": []
+  },
+  {
+    "id": "0a94396d553e2792",
+    "type": "function",
+    "z": "1a3eb673aec093cc",
+    "name": "State Management",
+    "func": "// Load phase library\nlet phases = flow.get(\"phases\");\nif (flow.get(\"currentPhase\") === undefined) {\n    flow.set(\"currentPhase\", 1);\n}\nlet currentPhase = flow.get(\"currentPhase\");\n\nlet lastMode = String(flow.get(\"lastMode\") || \"dynamic\");\nlet currentMode = String(msg.payload.mode || lastMode);\nflow.set(\"lastMode\", currentMode);\n\n\n// Incoming data\nlet mode = msg.payload.mode || lastMode;  // default: dynamic mode\nlet intersection = msg.payload.intersection || \"intersection-01\";\n//let currentPhase = flow.get(\"currentPhase\") || 1;\n\n// Error handling: if an incoming phase does not exist in phases\nif (msg.payload.phase && !(msg.payload.phase in phases)) {\n    node.error(\"Unknown phase: \" + msg.payload.phase);\n    return null;\n}\n\n// Current phase start time and duration\nlet phaseStart = flow.get(\"currentPhaseStart\");\nlet phaseDuration = phases[currentPhase]?.duration || 15;  // seconds\nlet elapsed = (Date.now() - phaseStart) / 1000;  // eltelt idő secondsben\n\n// State management\nswitch (mode) {\n    case \"normal\":\n        if (msg.payload.trigger === \"timer\") {\n            if (elapsed >= phaseDuration) {\n                // Cycle phase sequentially from 1..7\n                currentPhase = (currentPhase % 7) + 1;\n                flow.set(\"currentPhase\", currentPhase);\n                flow.set(\"currentPhaseStart\", Date.now());\n\n                // Reset active green lanes\n                let newPhase = phases[currentPhase];\n                let trafficData = flow.get(\"trafficData\") || {};\n                const dirs = [\"North\", \"South\", \"East\", \"West\"];\n                const turns = [\"straight\", \"left\", \"right\"];\n\n                dirs.forEach(dir => {\n                    let group = newPhase[dir];\n                    if (!group) return;\n                    turns.forEach(turn => {\n                        if (group[turn]?.includes(\"green\")) {\n                            if (!trafficData[dir]) trafficData[dir] = {};\n                            if (trafficData[dir][turn] === undefined) {\n                                trafficData[dir][turn] = {\n                                    startTime: null,\n                                    carCount: 0,\n                                    pedestrianCount: 0\n                                };\n                            }\n                            trafficData[dir][turn].startTime = null;\n                            trafficData[dir][turn].carCount = 0;\n                            trafficData[dir][turn].pedestrianCount = 0;\n                        }\n                    });\n                });\n                // Handle tram lane in normal mode as well\nif (newPhase.tram === \"green\") {\n    [\"North\", \"South\"].forEach(dir => {\n        if (!trafficData[dir]) trafficData[dir] = {};\n        trafficData[dir][\"tram\"] = {\n            startTime: null,\n            carCount: 0\n        };\n    });\n}\n// Handle pedestrians\n                    let zebra = newPhase.pedestrian || {};\n                    if (!trafficData.pedestrian) trafficData.pedestrian = {};\n                    Object.entries(zebra).forEach(([dir, state]) => {\n                        if (state === \"green\") {\n                            if (trafficData.pedestrian[dir] === undefined) {\n                                trafficData.pedestrian[dir] = {\n                                    startTime: null,\n                                    pedestrianCount: 0\n                                };\n                            }\n                            trafficData.pedestrian[dir].startTime = null;\n                            trafficData.pedestrian[dir].pedestrianCount = 0;\n                        }\n                    });\n\n\n                flow.set(\"trafficData\", trafficData);\n\n            } else {\n                // Phase duration has not elapsed yet, no switch\n                return null;\n            }\n        }\n        break;\n\n    case \"dynamic\":\n\n        if (msg.payload.trigger === \"timer\") {\n            if (elapsed >= phaseDuration) {\n                 if (msg.payload.phase !== undefined) {\n            currentPhase = msg.payload.phase;\n            flow.set(\"currentPhase\", currentPhase);\n        }\n                let bestPhase = flow.get(\"bestPhase\");\n                if (bestPhase && phases[bestPhase]) {\n                    currentPhase = bestPhase;\n                    flow.set(\"currentPhase\", currentPhase);\n                    flow.set(\"currentPhaseStart\", Date.now());\n\n                    let newPhase = phases[currentPhase];\n                    let trafficData = flow.get(\"trafficData\") || {};\n                    const dirs = [\"North\", \"South\", \"East\", \"West\"];\n                    const turns = [\"straight\", \"left\", \"right\"];\n\n                    dirs.forEach(dir => {\n                        let group = newPhase[dir];\n                        if (!group) return;\n                        turns.forEach(turn => {\n                            if (group[turn] === \"green\" || group[turn] === \"green_arrow\") {\n                                if (!trafficData[dir]) trafficData[dir] = {};\n                                if (trafficData[dir][turn] === undefined) {\n                                    trafficData[dir][turn] = {\n                                        startTime: null,\n                                        carCount: 0,\n                                        pedestrianCount: 0\n                                    };\n                                }\n                                trafficData[dir][turn].startTime = null;\n                                trafficData[dir][turn].carCount = 0;\n                                trafficData[dir][turn].pedestrianCount = 0;\n                            }\n                        });\n                    });\n\n                    // Villamos kezelése (tram)\n                    if (newPhase.tram === \"green\") {\n    [\"North\", \"South\"].forEach(dir => {\n        // Always initialize or overwrite the tram object\n        trafficData[dir][\"tram\"] = {\n            startTime: null,\n            carCount: 0\n        };\n                        });\n                    }\n\n                    // Handle pedestrians\n                    let zebra = newPhase.pedestrian || {};\n                    if (!trafficData.pedestrian) trafficData.pedestrian = {};\n                    Object.entries(zebra).forEach(([dir, state]) => {\n                        if (state === \"green\") {\n                            if (trafficData.pedestrian[dir] === undefined) {\n                                trafficData.pedestrian[dir] = {\n                                    startTime: null,\n                                    pedestrianCount: 0\n                                };\n                            }\n                            trafficData.pedestrian[dir].startTime = null;\n                            trafficData.pedestrian[dir].pedestrianCount = 0;\n                        }\n                    });\n\n                    flow.set(\"trafficData\", trafficData);\n                } else {\n                    node.warn(\"No valid bestPhase. Dynamic switch skipped.\");\n                }\n            } else {\n                // Time has not elapsed yet, no switch\n                return null;\n            }\n        }\n        break;\n\n    case \"service\":\n        // This mode applies the exact state coming from the web dashboard.\n        if (msg.payload.phase !== undefined) {\n            currentPhase = parseInt(msg.payload.phase);;\n            flow.set(\"currentPhase\", currentPhase);\n        }\n        if (msg.payload.phase_start) {\n            flow.set(\"currentPhaseStart\", new Date(msg.payload.phase_start).getTime());\n        } else {\n            flow.set(\"currentPhaseStart\", Date.now());\n        }\n\n        if (msg.payload.bestPhase !== undefined) {\n            let bestPhase = parseInt(msg.payload.bestPhase);\n            flow.set(\"bestPhase\", msg.payload.bestPhase);\n        }\n\n        // Reset counts as in dynamic mode:\n        let newPhase = phases[currentPhase];\n        let trafficData = flow.get(\"trafficData\") || {};\n        const dirs = [\"North\", \"South\", \"East\", \"West\"];\n        const turns = [\"straight\", \"left\", \"right\"];\n\n        dirs.forEach(dir => {\n            let group = newPhase[dir];\n            if (!group) return;\n            turns.forEach(turn => {\n                if (group[turn] === \"green\" || group[turn] === \"green_arrow\") {\n                    if (!trafficData[dir]) trafficData[dir] = {};\n                    if (trafficData[dir][turn] === undefined) {\n                        trafficData[dir][turn] = {\n                            startTime: null,\n                            carCount: 0,\n                            pedestrianCount: 0\n                        };\n                    }\n                    trafficData[dir][turn].startTime = null;\n                    trafficData[dir][turn].carCount = 0;\n                    trafficData[dir][turn].pedestrianCount = 0;\n                }\n            });\n        });\n\n        // Villamos kezelése (tram)\n       if (newPhase.tram === \"green\") {\n    [\"North\", \"South\"].forEach(dir => {\n        // Always initialize or overwrite the tram object\n        trafficData[dir][\"tram\"] = {\n            startTime: null,\n            carCount: 0\n        };\n                        });\n                    }\n\n        // Handle pedestrians\n        let zebra = newPhase.pedestrian || {};\n        if (!trafficData.pedestrian) trafficData.pedestrian = {};\n        Object.entries(zebra).forEach(([dir, state]) => {\n            if (state === \"green\") {\n                if (trafficData.pedestrian[dir] === undefined) {\n                    trafficData.pedestrian[dir] = {\n                        startTime: null,\n                        pedestrianCount: 0\n                    };\n                }\n                trafficData.pedestrian[dir].startTime = null;\n                trafficData.pedestrian[dir].pedestrianCount = 0;\n            }\n        });\n\n        flow.set(\"trafficData\", trafficData);\n    break;\n        \n}\nlet phaseData = phases[currentPhase] || {};\n// Return current state\nif (currentPhase in phases) {\n    const phaseStartTimestamp = flow.get(\"currentPhaseStart\") || Date.now();\n    let bestPhase = flow.get(\"bestPhase\");\n    msg.payload = {\n        intersection_id: intersection,\n        timestamp: new Date().toISOString(),\n        phase_start: new Date(phaseStartTimestamp).toISOString(),\n        mode: mode,\n        phase: currentPhase,\n        bestPhase: bestPhase,\n        ...phases[currentPhase],\n        phase_duration: phases[currentPhase].duration || 15  // if the phase contains a duration\n    };\n    msg.topic = \"phase/state\";\n    return msg;\n}\n\nreturn null;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 840,
+    "y": 300,
+    "wires": [
+      [
+        "659f286524bfd346"
+      ]
+    ]
+  },
+  {
+    "id": "4d9c5482d1f3415c",
+    "type": "inject",
+    "z": "1a3eb673aec093cc",
+    "name": "1 sec",
+    "props": [
+      {
+        "p": "payload.trigger",
+        "v": "timer",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 650,
+    "y": 380,
+    "wires": [
+      [
+        "735615df76da6f6a",
+        "0a94396d553e2792"
+      ]
+    ]
+  },
+  {
+    "id": "7d05160205e2a3c0",
+    "type": "mqtt in",
+    "z": "1a3eb673aec093cc",
+    "name": "MQTTS-IN",
+    "topic": "",
+    "qos": "2",
+    "datatype": "auto-detect",
+    "broker": "ef21ccd90f8023a0",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 1,
+    "x": 480,
+    "y": 300,
+    "wires": [
+      [
+        "0a94396d553e2792"
+      ]
+    ]
+  },
+  {
+    "id": "735615df76da6f6a",
+    "type": "function",
+    "z": "1a3eb673aec093cc",
+    "name": "Best Phase 1s Update",
+    "func": "let bestPhase = flow.get(\"bestPhase\") || 1;\n\nmsg.topic = \"phase/best\";\nmsg.payload = {\n    bestPhase: bestPhase,\n    timestamp: new Date().toISOString()\n};\n\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 850,
+    "y": 380,
+    "wires": [
+      [
+        "659f286524bfd346"
+      ]
+    ]
+  },
+  {
+    "id": "ef21ccd90f8023a0",
+    "type": "mqtt-broker",
+    "name": "MQTTS Broker",
+    "broker": "your-broker.example.com",
+    "port": "8883",
+    "tls": "36a99da994fe63f1",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": true,
+    "protocolVersion": "5",
+    "keepalive": 60,
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "36a99da994fe63f1",
+    "type": "tls-config",
+    "name": "Let's Encrypt",
+    "cert": "",
+    "key": "",
+    "ca": "",
+    "certname": "",
+    "keyname": "",
+    "caname": "",
+    "servername": "",
+    "verifyservercert": true,
+    "alpnprotocol": ""
+  }
+]

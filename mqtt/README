@@ -1,0 +1,31 @@
+# MQTT / Mosquitto Configuration
+
+This folder contains example configuration files for the MQTT broker used in the IoT traffic control system.
+
+## Purpose
+
+Mosquitto acts as the central message broker between:
+
+- ESP32 embedded controller
+- Node-RED traffic simulation
+- PHP web dashboard
+
+All system components communicate through MQTT topics, enabling real-time traffic phase control and system monitoring.
+
+## Security
+
+The broker was configured to support TLS-encrypted MQTT communication.
+
+Security features used in this system include:
+
+- TLS encryption for MQTT connections
+- username/password authentication
+- secure WebSocket listener for web clients
+
+For security reasons, real certificate and key files are **not included** in this repository.
+
+## Included Files
+
+- `mosquitto.conf.example` — example Mosquitto broker configuration
+- `topics.md` — MQTT topic overview
+- `certificates/README.md` — expected certificate structure
